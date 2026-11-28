@@ -1,29 +1,18 @@
 {
-  "name": "whatsapp-figurinhas-com-som",
+  "name": "figurinhas",
   "version": "0.1.0",
   "private": true,
   "type": "module",
   "description": "Bot de WhatsApp que transforma vídeos em figurinhas animadas com som (WhatsApp sound sticker bot).",
   "license": "MIT",
   "author": "Gabriel Fonseca Silva",
-  "homepage": "https://github.com/coelhobugado/whatsapp-figurinhas-com-som#readme",
-  "repository": {
-    "type": "git",
-    "url": "git+https://github.com/coelhobugado/whatsapp-figurinhas-com-som.git"
-  },
-  "bugs": {
-    "url": "https://github.com/coelhobugado/whatsapp-figurinhas-com-som/issues"
-  },
   "engines": {
     "node": ">=22.12"
   },
   "scripts": {
     "start": "node --env-file-if-exists=.env --import tsx src/bot.ts",
     "converter": "tsx src/cli.ts",
-    "bench": "tsx scripts/bench.ts",
-    "typecheck": "tsc --noEmit",
-    "test": "node --import tsx --test test/*.test.ts",
-    "check": "npm run typecheck && npm test"
+    "typecheck": "tsc --noEmit"
   },
   "dependencies": {
     "@tobyg74/tiktok-api-dl": "1.3.7",

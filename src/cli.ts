@@ -22,7 +22,7 @@ const started = performance.now();
 const result = await createAnimatedSticker(await readFile(file), {
   withAudio: true,
   fit: args.includes('--inteiro') ? 'inteiro' : 'cortar',
-  meta: { packName: process.env.STICKER_PACK_NAME ?? 'Criada por Dexter' },
+  meta: { packName: process.env.STICKER_PACK_NAME ?? 'Criada por Lincoln' },
   startSeconds: clip?.start, maxSeconds: clip?.seconds,
 });
 const name = basename(file, extname(file));

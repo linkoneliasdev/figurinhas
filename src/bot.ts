@@ -1,4 +1,4 @@
-import { mkdir } from 'node:fs/promises';
+import { mkdir, rm } from 'node:fs/promises';
 import makeWASocket, {
   DisconnectReason, downloadMediaMessage, jidDecode, normalizeMessageContent, useMultiFileAuthState,
   type WAMessage, type WASocket,
@@ -12,6 +12,7 @@ import { downloadFromLink, LinkError, PLATFORM_NAME, youtubeStart, type FoundLin
 import { JobQueue, TimeoutError } from './queue.js';
 import { markConnected, setQr, startQrPage } from './qr-page.js';
 import { sendSoundSticker } from './sound-sticker.js';
+import { startWebPanel, type WebState } from './web.js';
 
 // ---------------------------------------------------------------- configuração (.env)
 const AUTH_DIR = process.env.AUTH_DIR || './sessao';
@@ -25,6 +26,10 @@ const STICKER_META = { packName: process.env.STICKER_PACK_NAME ?? 'Criada por De
 const DEBUG = process.env.DEBUG === 'true';
 const MAX_PENDING = Number(process.env.MAX_PENDING || 5);
 const MAX_AGE_SECONDS = 5 * 60;
+/** Painel web (Bootstrap) com QR, criação e envio de figurinhas. */
+const WEB_PORT = Number(process.env.WEB_PORT || 3000);
+const WEB_PASSWORD = process.env.WEB_PASSWORD || '';
+const webState: WebState = { status: 'iniciando' };
 
 const logger = pino({ level: process.env.LOG_LEVEL || 'silent' });
 let socket: WASocket;
@@ -259,6 +264,7 @@ async function connect(): Promise<void> {
   current.ev.on('creds.update', () => { saveCreds().catch(error => logError('Não consegui salvar a sessão:', error)); });
   current.ev.on('connection.update', ({ connection, lastDisconnect, qr }) => {
     if (qr) {
+      webState.status = 'qr'; webState.qr = qr; webState.me = undefined;
       setQr(qr);
       startQrPage(QR_PORT, { open: process.env.ABRIR_QR === 'true' });
       console.log('\nEscaneie o QR no WhatsApp: Configurações › Aparelhos conectados › Conectar um aparelho');
@@ -267,14 +273,18 @@ async function connect(): Promise<void> {
     }
     if (connection === 'open') {
       reconnectAttempt = 0;
+      webState.status = 'conectado'; webState.qr = undefined;
+      webState.me = current.user?.id ? jidDecode(current.user.id)?.user : undefined;
       markConnected();
       log(`Bot conectado. Comandos: !som, !fig, !ajuda. ${ALLOWED.size ? `Liberado para ${ALLOWED_LIST.length} número(s).` : 'Liberado para todos.'}`);
     }
+    if (connection === 'close' && socket === current) webState.status = 'desconectado';
     if (connection === 'close' && !stopping && socket === current) {
       const status = (lastDisconnect?.error as { output?: { statusCode?: number } } | undefined)?.output?.statusCode;
       if (status === DisconnectReason.loggedOut) {
-        logError(`O celular desconectou o bot. Apague a pasta "${AUTH_DIR}" e rode de novo para gerar outro QR.`);
-        process.exit(1);
+        logError('O aparelho foi desconectado. Apagando a sessão e gerando um QR novo (veja o painel web).');
+        resetSession().catch(error => logError('Falha ao gerar QR novo:', error));
+        return;
       }
       if (status === DisconnectReason.connectionReplaced) {
         logError('Outra cópia do bot abriu esta mesma sessão. Feche a outra antes de rodar esta.');
@@ -299,6 +309,23 @@ async function connect(): Promise<void> {
   });
 }
 
+/** Apaga a sessão salva e conecta de novo, gerando um QR novo. */
+async function resetSession(): Promise<void> {
+  clearTimeout(reconnectTimer);
+  await rm(AUTH_DIR, { recursive: true, force: true });
+  webState.status = 'iniciando'; webState.qr = undefined; webState.me = undefined;
+  await connect();
+}
+
+/** Usado pelo botão "Desconectar" do painel. */
+async function logoutFromPanel(): Promise<void> {
+  const current = socket;
+  if (webState.status === 'conectado' && current) {
+    // O evento "close" com loggedOut chama resetSession().
+    await current.logout().catch(error => logError('Falha ao deslogar:', error));
+  } else await resetSession();
+}
+
 async function shutdown(signal: string): Promise<void> {
   if (stopping) return;
   stopping = true;
@@ -320,4 +347,8 @@ if (problems.length) {
   console.error('Instale um FFmpeg completo (ex.: https://www.gyan.dev/ffmpeg/builds/ no Windows, "apt install ffmpeg" no Linux, "brew install ffmpeg" no macOS).');
   process.exit(1);
 }
+await startWebPanel({
+  port: WEB_PORT, password: WEB_PASSWORD, meta: STICKER_META,
+  state: () => webState, socket: () => socket, logout: logoutFromPanel, log,
+}).catch(error => logError(`Painel web indisponível na porta ${WEB_PORT}:`, error instanceof Error ? error.message : error));
 await connect();
